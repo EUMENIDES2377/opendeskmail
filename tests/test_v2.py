@@ -62,7 +62,7 @@ class V2Tests(unittest.TestCase):
         self.fail('Timed out waiting for simulation state')
     def finish(self):self.controller.thread.join(5);self.assertFalse(self.controller.busy)
     def test_actual_baseline_and_secret_whitelist(self):
-        self.assertEqual((DEFAULT['interval'],DEFAULT['batch'],DEFAULT['cap']),(60,10,100));save_config(dict(self.cfg,password='DO_NOT_SAVE',access_token='DO_NOT_SAVE'),self.home)
+        self.assertEqual((DEFAULT['interval'],DEFAULT['batch'],DEFAULT['cap']),(30,10,300));save_config(dict(self.cfg,password='DO_NOT_SAVE',access_token='DO_NOT_SAVE'),self.home)
         content=(self.home/'config/settings.json').read_text('utf-8');self.assertNotIn('DO_NOT_SAVE',content);self.assertNotIn('password',json.loads(content))
         with self.assertRaisesRegex(ValueError,'整数'):validate_account(dict(self.cfg,port='not-a-number'))
     def test_import_creates_stable_copy_before_sending(self):
@@ -183,7 +183,7 @@ class V2Tests(unittest.TestCase):
         self.assertEqual(self.controller.snapshot()['counts'],
                          dict(ready=0, accepted=2, failed=1, unknown=0, skipped=2))
         self.assertEqual(self.controller.snapshot()['today'], 3)
-        self.assertEqual([call.args[1] for call in reserve.call_args_list], [60, 60, 60])
+        self.assertEqual([call.args[1] for call in reserve.call_args_list], [30, 30, 30])
         self.assertEqual([args for cmd, args in commands if cmd == 'rcpt'],
                          ['TO:<first@example.com>', 'TO:<refused@example.com>', 'TO:<last@example.com>'])
         lines = (self.home/'logs/events.log').read_text('utf-8').splitlines()
@@ -237,7 +237,7 @@ class V2Tests(unittest.TestCase):
         with patch.object(FastLease, 'finished', autospec=True, side_effect=FastLease.finished) as finished:
             commands = self.scripted_batch(invalid, ok)
         self.assertEqual([r['state'] for r in self.controller.job['rows']], ['failed', 'accepted'])
-        self.assertEqual([call.args[1] for call in finished.call_args_list], [60, 60])
+        self.assertEqual([call.args[1] for call in finished.call_args_list], [30, 30])
         self.assertEqual(self.controller.snapshot()['today'], 2)
         self.assertEqual([cmd for cmd, _ in commands].count('body'), 1)
         result = json.loads((self.home/'data/attempts/1-result.json').read_text('utf-8'))

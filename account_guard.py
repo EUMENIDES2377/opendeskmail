@@ -1,6 +1,7 @@
 """Independent account lock and durable spacing; never touches other editions."""
 import hashlib,json,msvcrt,os,threading,time
 from pathlib import Path
+from app_paths import MIN_SEND_INTERVAL
 _active=None
 
 def require_lease(sender):
@@ -28,12 +29,12 @@ class AccountLease:
         while time.time()<self.next_after:
             if stop.wait(min(0.5,max(0,self.next_after-time.time()))):raise InterruptedError('已暂停后续发送')
         if stop.is_set():raise InterruptedError('已暂停后续发送')
-    def reserve(self,interval=60):
+    def reserve(self,interval=MIN_SEND_INTERVAL):
         require_lease(self.sender)
         if time.time()<self.next_after:raise RuntimeError('尚未达到发送间隔')
         self.finished(interval)
-    def finished(self,interval=60):
-        self.next_after=time.time()+max(60,float(interval));temp=self.state.with_suffix('.tmp')
+    def finished(self,interval=MIN_SEND_INTERVAL):
+        self.next_after=time.time()+max(MIN_SEND_INTERVAL,float(interval));temp=self.state.with_suffix('.tmp')
         with temp.open('w',encoding='utf-8') as f:json.dump({'next_after':self.next_after},f);f.flush();os.fsync(f.fileno())
         os.replace(temp,self.state)
     def __exit__(self,*args):

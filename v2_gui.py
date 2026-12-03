@@ -234,7 +234,7 @@ class Application:
     def account_dialog(self):
         self.guard_edit();top=tk.Toplevel(self.root);top.title('首次配置/修改自己的邮箱账号');top.geometry('780x710');top.transient(self.root)
         canvas=tk.Canvas(top,highlightthickness=0);scroll=ttk.Scrollbar(top,command=canvas.yview);canvas.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');canvas.pack(fill='both',expand=True);f=ttk.Frame(canvas,padding=15);item=canvas.create_window(0,0,window=f,anchor='nw');f.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')));canvas.bind('<Configure>',lambda e:canvas.itemconfigure(item,width=e.width))
-        values={};fields=[('market','市场/项目'),('sender_name','发件人显示名称'),('sender','邮箱地址'),('host','SMTP服务器'),('port','SMTP端口'),('security','SMTP加密方式'),('username','登录用户名(空=邮箱)'),('interval','间隔秒数(至少60)'),('batch','每批数量'),('cap','每日尝试上限(0=不限)'),('imap_host','IMAP服务器(可空)'),('imap_port','IMAP SSL/TLS端口'),('imap_sent_folder','实际Sent文件夹服务器名称')]
+        values={};fields=[('market','市场/项目'),('sender_name','发件人显示名称'),('sender','邮箱地址'),('host','SMTP服务器'),('port','SMTP端口'),('security','SMTP加密方式'),('username','登录用户名(空=邮箱)'),('interval',f"间隔秒数(至少{DEFAULT['interval']})"),('batch','每批数量'),('cap','每日尝试上限(0=不限)'),('imap_host','IMAP服务器(可空)'),('imap_port','IMAP SSL/TLS端口'),('imap_sent_folder','实际Sent文件夹服务器名称')]
         if self.projects:
             fields = [(key, label) for key, label in fields if key != 'market']
         for i,(key,label) in enumerate(fields):
@@ -440,7 +440,7 @@ class Application:
         self.summary.set(f"总数 {snap['total']}　待发送 {c['ready']}　成功(服务器接受) {c['accepted']}　失败 {c['failed']}　跳过 {c['skipped']}　待核实 {c['unknown']}")
         labels={'idle':'尚未开始','prepared':'预览完成','running':'运行中','waiting':'等待间隔','submitting':'当前邮件正在提交，请等待','paused':'已暂停','stopped':'已停止/等待本人继续','completed':'本表处理完毕','batch_done':'本批结束，等待确认下一批'}
         batch_text=f"{self.controller.job.get('batch_processed',0)}/{self.controller.job.get('batch_target',0)}" if self.controller.job else '0/0'
-        self.detail.set(f"状态：{labels.get(snap['status'],snap['status'])}　下一封倒计时：{snap['countdown']}秒　批次：{snap['batch']}（已处理/本批计划 {batch_text}）　今日累计尝试：{snap['today']} / {cfg.get('cap',100)}\n当前客户：{snap['current']} <{snap['email']}>\n上一封/提示：{snap['last']}")
+        self.detail.set(f"状态：{labels.get(snap['status'],snap['status'])}　下一封倒计时：{snap['countdown']}秒　批次：{snap['batch']}（已处理/本批计划 {batch_text}）　今日累计尝试：{snap['today']} / {cfg.get('cap',DEFAULT['cap'])}\n当前客户：{snap['current']} <{snap['email']}>\n上一封/提示：{snap['last']}")
         self.attachment_label.set('附件：'+(', '.join(Path(p).name for p in self.attachments) or '无'))
         self._timer=self.root.after(250,self.poll)
     def close(self):

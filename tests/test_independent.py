@@ -82,9 +82,13 @@ class IndependentTests(unittest.TestCase):
     def test_lease_spacing_persists_and_pause(self):
         directory=self.root/'locks'
         with AccountLease('sender@example.org',directory) as lease:
-            require_lease('sender@example.org');lease.reserve()
-            with self.assertRaises(RuntimeError):lease.reserve()
+            require_lease('sender@example.org')
+            with patch('account_guard.time.time', return_value=1000):
+                lease.reserve(30)
+                self.assertEqual(lease.next_after, 1030)
+                with self.assertRaises(RuntimeError):lease.reserve()
         with AccountLease('sender@example.org',directory) as lease:
+            self.assertEqual(lease.next_after, 1030)
             stop=threading.Event();stop.set()
             with self.assertRaises(InterruptedError):lease.wait(stop)
         with self.assertRaises(RuntimeError):require_lease('sender@example.org')

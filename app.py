@@ -14,7 +14,7 @@ from pathlib import Path
 from core import (BASE, Customer, Ledger, STATUSES, address_file, export_csv,
                   normalize, read_customers, render_message, send_one,
                   sheet_names, smtp_connect, valid_email)
-from app_paths import USER_HOME as BASE
+from app_paths import DEFAULT_DAILY_CAP, MIN_SEND_INTERVAL, USER_HOME as BASE
 from credentials import CredentialStore, CredentialUnavailable
 from html_signature import load_signature, message_plain, preview_document
 
@@ -23,7 +23,7 @@ DEFAULT_SETTINGS = {
     'file':'', 'sheet':'', 'company_col':'公司名称', 'email_col':'邮箱', 'note_col':'备注',
     'host':'', 'port':'465', 'security':'SSL/TLS', 'sender':'',
     'username':'', 'sender_name':'', 'password':'',
-    'interval':'60', 'cap':'100', 'batch':'10', 'test_to':'', 'subject':DEFAULT_SUBJECT,
+    'interval':str(MIN_SEND_INTERVAL), 'cap':str(DEFAULT_DAILY_CAP), 'batch':'10', 'test_to':'', 'subject':DEFAULT_SUBJECT,
     'signature_html':'', 'imap_host':'', 'imap_port':'993', 'imap_security':'SSL/TLS',
     'archive_status':'尚未核实服务器自动保存；当前仅保留本工具本地发送记录',
     'imap_sent_folder':'',
@@ -233,7 +233,7 @@ class App:
             if cfg[key]<(0 if key=='cap' else 1):
                 raise ValueError('端口、每日上限、每批数量必须是正整数。')
         cfg['interval']=float(cfg['interval'])
-        if not 1<=cfg['port']<=65535 or not 60<=cfg['interval']<=86400:
+        if not 1<=cfg['port']<=65535 or not MIN_SEND_INTERVAL<=cfg['interval']<=86400:
             raise ValueError('端口或发送间隔不正确。')
         cfg['sender']=normalize(cfg['sender'])
         return cfg

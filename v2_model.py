@@ -8,10 +8,10 @@ from html_signature import load_signature,body_html,plain_text,decode_html
 from desktop_runtime import atomic_json
 from credentials import CredentialStore
 
-from app_paths import USER_HOME
+from app_paths import DEFAULT_DAILY_CAP, MIN_SEND_INTERVAL, USER_HOME
 HOME=USER_HOME
 DEFAULT=dict(market='',sender='',sender_name='',host='',port='',security='SSL/TLS',username='',
-             interval=60,batch=10,cap=100,imap_host='',imap_port=993,imap_security='SSL/TLS',imap_sent_folder='',
+             interval=MIN_SEND_INTERVAL,batch=10,cap=DEFAULT_DAILY_CAP,imap_host='',imap_port=993,imap_security='SSL/TLS',imap_sent_folder='',
              signature_html='',signature_text='',template_id='',sheet='',company_col='公司名称',email_col='邮箱',note_col='备注',language_col='',credential_kind='password')
 STATES={'ready':'待发送','accepted':'服务器已接受','failed':'发送失败','unknown':'状态待核实','sending':'正在提交','skipped':'跳过',
         'history':'已有记录','yellow':'已标黄','duplicate':'重复邮箱','invalid':'无效字段','blocked':'不再联系/已回复','template_error':'模板或变量缺失'}
@@ -29,7 +29,7 @@ def validate_account(cfg):
     try:
         for key in ('port','imap_port','interval','batch','cap'):cfg[key]=int(cfg.get(key) or (993 if key=='imap_port' else 0))
     except (ValueError,TypeError):raise ValueError('端口、间隔、批次数和每日上限必须填写整数，请检查输入。') from None
-    if not 1<=cfg['port']<=65535 or cfg['interval']<60 or cfg['batch']<1 or cfg['cap']<0:raise ValueError('端口1–65535；间隔至少60秒；每批至少1封；每日上限0表示不限。')
+    if not 1<=cfg['port']<=65535 or cfg['interval']<MIN_SEND_INTERVAL or cfg['batch']<1 or cfg['cap']<0:raise ValueError(f'端口1–65535；间隔至少{MIN_SEND_INTERVAL}秒；每批至少1封；每日上限0表示不限。')
     if cfg.get('imap_host') and (cfg.get('imap_security')!='SSL/TLS' or not 1<=cfg['imap_port']<=65535):raise ValueError('IMAP仅支持经过证书验证的SSL/TLS连接。')
     cfg['sender']=normalize(cfg['sender']);return cfg
 def save_config(cfg,root=HOME):atomic_json(Path(root)/'config/settings.json',public_config(cfg))
