@@ -85,10 +85,10 @@ class IndependentTests(unittest.TestCase):
             require_lease('sender@example.org')
             with patch('account_guard.time.time', return_value=1000):
                 lease.reserve(30)
-                self.assertEqual(lease.next_after, 1030)
+                self.assertEqual(lease.next_after, 1060)
                 with self.assertRaises(RuntimeError):lease.reserve()
         with AccountLease('sender@example.org',directory) as lease:
-            self.assertEqual(lease.next_after, 1030)
+            self.assertEqual(lease.next_after, 1060)
             stop=threading.Event();stop.set()
             with self.assertRaises(InterruptedError):lease.wait(stop)
         with self.assertRaises(RuntimeError):require_lease('sender@example.org')

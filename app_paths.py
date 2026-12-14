@@ -4,7 +4,7 @@ from pathlib import Path
 CODE_ROOT=Path(__file__).resolve().parent
 APP_NAME='OpenDesk Mail'
 VERSION='0.1.0'
-MIN_SEND_INTERVAL = 30
+MIN_SEND_INTERVAL = 60
 DEFAULT_DAILY_CAP = 300
 def data_root(environ=None):
     env=os.environ if environ is None else environ;override=env.get('OPENDESK_MAIL_DATA_DIR')

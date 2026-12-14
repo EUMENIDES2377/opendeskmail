@@ -21,6 +21,11 @@ def public_config(value):return {k:v for k,v in value.items() if k in DEFAULT or
 def load_config(root=HOME):
     root=Path(root);path=root/'config/settings.json';cfg=DEFAULT.copy()
     if path.exists():cfg.update(public_config(json.loads(path.read_text('utf-8'))))
+    try:
+        if 30 <= int(cfg['interval']) < MIN_SEND_INTERVAL:
+            cfg['interval'] = MIN_SEND_INTERVAL
+    except (ValueError, TypeError):
+        pass  # Account validation reports malformed settings.
     return cfg
 def validate_account(cfg):
     if not cfg.get('market') or not valid_email(normalize(cfg.get('sender'))) or not cfg.get('host'):raise ValueError('请填写项目、有效邮箱和SMTP服务器。')

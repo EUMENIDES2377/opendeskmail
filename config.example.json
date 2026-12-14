@@ -7,7 +7,7 @@
   "security": "SSL/TLS",
   "username": "sender@example.org",
   "credential_kind": "smtp_authorization_code",
-  "interval": 30,
+  "interval": 60,
   "batch": 10,
   "cap": 300,
   "imap_host": "",
