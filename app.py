@@ -23,7 +23,7 @@ DEFAULT_SETTINGS = {
     'file':'', 'sheet':'', 'company_col':'公司名称', 'email_col':'邮箱', 'note_col':'备注',
     'host':'', 'port':'465', 'security':'SSL/TLS', 'sender':'',
     'username':'', 'sender_name':'', 'password':'',
-    'interval':str(MIN_SEND_INTERVAL), 'cap':str(DEFAULT_DAILY_CAP), 'batch':'10', 'test_to':'', 'subject':DEFAULT_SUBJECT,
+    'interval':str(MIN_SEND_INTERVAL), 'cap':str(DEFAULT_DAILY_CAP), 'batch':'0', 'test_to':'', 'subject':DEFAULT_SUBJECT,
     'signature_html':'', 'imap_host':'', 'imap_port':'993', 'imap_security':'SSL/TLS',
     'archive_status':'尚未核实服务器自动保存；当前仅保留本工具本地发送记录',
     'imap_sent_folder':'',
@@ -186,7 +186,7 @@ class App:
         self.entry(smtp,'密码 / SMTP授权码','password',6,0,35,True)
         self.entry(smtp,'发送间隔（秒）','interval',7,0,35)
         self.entry(smtp,'每日尝试上限（0=不限）','cap',8,0,35)
-        self.entry(smtp,'每批最多发送','batch',9,0,35)
+        self.entry(smtp,'每批最多发送(0=不限)','batch',9,0,35)
         self.entry(smtp,'测试邮件收件邮箱','test_to',10,0,35)
         btns=ttk.Frame(smtp)
         btns.grid(row=11,column=0,columnspan=2,sticky='w',pady=8)
@@ -230,8 +230,8 @@ class App:
         cfg['archive_enabled']=self.archive_enabled.get()
         for key in ('port','cap','batch'):
             cfg[key]=int(cfg[key])
-            if cfg[key]<(0 if key=='cap' else 1):
-                raise ValueError('端口、每日上限、每批数量必须是正整数。')
+            if cfg[key]<(1 if key=='port' else 0):
+                raise ValueError('端口必须为正整数，每日上限和每批数量不能为负数。')
         cfg['interval']=float(cfg['interval'])
         if not 1<=cfg['port']<=65535 or not MIN_SEND_INTERVAL<=cfg['interval']<=86400:
             raise ValueError('端口或发送间隔不正确。')
@@ -407,7 +407,7 @@ class App:
         body=self.body.get('1.0','end-1c')
         planned=[]
         for c in customers:
-            if c.status=='ready' and len(planned)<cfg['batch']:
+            if c.status=='ready' and (not cfg['batch'] or len(planned)<cfg['batch']):
                 msg=self.render(c,cfg['subject'],cfg)
                 planned.append((c,msg))
         # Exclude regenerated Date/Message-ID from the preview fingerprint.

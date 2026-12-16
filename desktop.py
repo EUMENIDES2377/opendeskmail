@@ -47,7 +47,7 @@ class DesktopApp(app.App):
         with self.ledger.connect() as db:past={r[0] for r in db.execute('SELECT email FROM attempts WHERE is_test=0')}
         suppressed=address_file(BASE/'不再联系.txt')|address_file(BASE/'已回复邮箱.txt')
         customers=read_customers(cfg['file'],cfg['sheet'],cfg['company_col'],cfg['email_col'],cfg['note_col'],past|address_file(BASE/'已发邮箱.txt'),suppressed)
-        plan=[(c,self.render(c,cfg['subject'],cfg)) for c in customers if c.status=='ready'][:cfg['batch']]
+        plan=[(c,self.render(c,cfg['subject'],cfg)) for c in customers if c.status=='ready'][:cfg['batch'] or None]
         snapshot=[cfg,self.body.get('1.0','end-1c'),hashlib.sha256(Path(cfg['file']).read_bytes()).hexdigest(),[(c.row,c.company,c.email,c.note,c.status) for c in customers],[(str(m['Subject']),app.message_plain(m)) for _,m in plan]]
         if cfg.get('signature_html'):snapshot.append(app.load_signature(cfg['signature_html']).fingerprint)
         stamp=hashlib.sha256(json.dumps(snapshot,ensure_ascii=False,sort_keys=True).encode()).hexdigest();return cfg,customers,plan,stamp

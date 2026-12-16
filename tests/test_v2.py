@@ -62,7 +62,7 @@ class V2Tests(unittest.TestCase):
         self.fail('Timed out waiting for simulation state')
     def finish(self):self.controller.thread.join(5);self.assertFalse(self.controller.busy)
     def test_actual_baseline_and_secret_whitelist(self):
-        self.assertEqual((DEFAULT['interval'],DEFAULT['batch'],DEFAULT['cap']),(60,10,300));save_config(dict(self.cfg,password='DO_NOT_SAVE',access_token='DO_NOT_SAVE'),self.home)
+        self.assertEqual((DEFAULT['interval'],DEFAULT['batch'],DEFAULT['cap']),(60,0,300));save_config(dict(self.cfg,password='DO_NOT_SAVE',access_token='DO_NOT_SAVE'),self.home)
         content=(self.home/'config/settings.json').read_text('utf-8');self.assertNotIn('DO_NOT_SAVE',content);self.assertNotIn('password',json.loads(content))
         with self.assertRaisesRegex(ValueError,'整数'):validate_account(dict(self.cfg,port='not-a-number'))
     def test_import_creates_stable_copy_before_sending(self):
@@ -98,8 +98,8 @@ class V2Tests(unittest.TestCase):
         with self.assertRaises(ValueError):self.controller.start('simulated')
         with self.assertRaises(ValueError):Controller(self.home)
         self.finish();self.assertEqual(sum(s.calls for s in self.smtp),2)
-    def test_cross_batch_and_reimport_no_duplicates(self):
-        cfg=dict(self.cfg,batch=1);self.controller.prepare(cfg);self.controller.start('simulated');self.finish();self.assertEqual(self.controller.status,'batch_done');self.controller.start('simulated');self.finish()
+    def test_batch_setting_does_not_limit_sends_and_reimport_has_no_duplicates(self):
+        cfg=dict(self.cfg,batch=1);self.controller.prepare(cfg);self.controller.start('simulated');self.finish();self.assertEqual(self.controller.status,'completed')
         rows=self.controller.prepare(cfg);self.assertTrue(all(r['state']=='history' for r in rows));self.assertEqual(sum(s.calls for s in self.smtp),2)
     def test_daily_cap_does_not_reset(self):
         self.controller.prepare(dict(self.cfg,cap=1));self.controller.start('simulated');self.finish();self.assertEqual(sum(s.calls for s in self.smtp),1);self.assertEqual(self.controller.snapshot()['today'],1)

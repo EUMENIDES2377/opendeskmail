@@ -234,7 +234,7 @@ class Application:
     def account_dialog(self):
         self.guard_edit();top=tk.Toplevel(self.root);top.title('首次配置/修改自己的邮箱账号');top.geometry('780x710');top.transient(self.root)
         canvas=tk.Canvas(top,highlightthickness=0);scroll=ttk.Scrollbar(top,command=canvas.yview);canvas.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');canvas.pack(fill='both',expand=True);f=ttk.Frame(canvas,padding=15);item=canvas.create_window(0,0,window=f,anchor='nw');f.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')));canvas.bind('<Configure>',lambda e:canvas.itemconfigure(item,width=e.width))
-        values={};fields=[('market','市场/项目'),('sender_name','发件人显示名称'),('sender','邮箱地址'),('host','SMTP服务器'),('port','SMTP端口'),('security','SMTP加密方式'),('username','登录用户名(空=邮箱)'),('interval',f"间隔秒数(至少{DEFAULT['interval']})"),('batch','每批数量'),('cap','每日尝试上限(0=不限)'),('imap_host','IMAP服务器(可空)'),('imap_port','IMAP SSL/TLS端口'),('imap_sent_folder','实际Sent文件夹服务器名称')]
+        values={};fields=[('market','市场/项目'),('sender_name','发件人显示名称'),('sender','邮箱地址'),('host','SMTP服务器'),('port','SMTP端口'),('security','SMTP加密方式'),('username','登录用户名(空=邮箱)'),('interval',f"间隔秒数(至少{DEFAULT['interval']})"),('cap','每日尝试上限(0=不限)'),('imap_host','IMAP服务器(可空)'),('imap_port','IMAP SSL/TLS端口'),('imap_sent_folder','实际Sent文件夹服务器名称')]
         if self.projects:
             fields = [(key, label) for key, label in fields if key != 'market']
         for i,(key,label) in enumerate(fields):
@@ -370,9 +370,9 @@ class Application:
     def start(self):
         self.guard_edit();cfg=self.collect_cfg()
         if not self.controller.job or public_config(cfg)!=self.controller.job['cfg']:raise ValueError('配置已变化或尚未预览，请重新生成预览。')
-        ready=sum(r['state']=='ready' for r in self.controller.job['rows']);number=min(ready,cfg['batch'])
+        number=sum(r['state']=='ready' for r in self.controller.job['rows'])
         if not number:raise ValueError('没有可发送客户。')
-        if not messagebox.askyesno('确认发送本批',f"账号：{cfg['sender']}\n本批最多{number}封，间隔{cfg['interval']}秒，每日上限{cfg['cap']}。\n已失败/未知的邮件不会重发。是否确认？",parent=self.root):return
+        if not messagebox.askyesno('确认发送本批',f"账号：{cfg['sender']}\n待发送{number}封，间隔{cfg['interval']}秒，每日上限{cfg['cap']}。\n已失败/未知的邮件不会重发。是否确认？",parent=self.root):return
         self.controller.start(self.password_for(cfg))
     def resume(self):
         if self.controller.busy:self.controller.resume()

@@ -91,10 +91,17 @@ class V2GuiTests(unittest.TestCase):
         port_template = save_template(dict(name='Port', language='en', subject='Port project',
                                            format='text', body='Port preview', attachments=[]), self.home)
         cfg = import_customers(source, dict(DEFAULT, market='Project One', sender='sender@example.org',
-                               host='smtp.example.org', port=465, batch=1, cap=2, sheet='CSV',
+                               host='smtp.example.org', port=465, cap=2, sheet='CSV',
                                template_id=port_template, signature_text='Port signature'), self.home)
         save_config(cfg, self.home)
         self.controller.prepare(cfg)
+        class StopAfterFirstSMTP(FakeSMTP):
+            def sendmail(smtp, sender, targets, raw):
+                result = super().sendmail(sender, targets, raw)
+                self.controller.stop()
+                return result
+
+        self.controller.connector = lambda *_: StopAfterFirstSMTP()
         self.controller.start('SIMULATED')
         self.controller.thread.join(5)
         self.assertFalse(self.controller.busy)

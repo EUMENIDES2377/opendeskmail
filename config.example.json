@@ -8,7 +8,7 @@
   "username": "sender@example.org",
   "credential_kind": "smtp_authorization_code",
   "interval": 60,
-  "batch": 10,
+  "batch": 0,
   "cap": 300,
   "imap_host": "",
   "imap_port": 993,

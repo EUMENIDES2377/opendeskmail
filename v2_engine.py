@@ -160,7 +160,7 @@ class Controller:
             self.check()
             if not password:raise ValueError('请在本地掩码框输入密码或授权码。')
             if not any(r['state']=='ready' for r in self.job['rows']):raise ValueError('没有未尝试的待发送客户。')
-            self.stop_flag.clear();self.pause_flag.clear();self.status='running';self.job['batch_number']+=1;self.job['batch_processed']=0;self.job['batch_target']=min(self.job['cfg']['batch'],sum(r['state']=='ready' for r in self.job['rows']));self.save()
+            self.stop_flag.clear();self.pause_flag.clear();self.status='running';self.job['batch_number']+=1;self.job['batch_processed']=0;self.job['batch_target']=sum(r['state']=='ready' for r in self.job['rows']);self.save()
             self.thread=threading.Thread(target=self._work,args=(password,),daemon=False);self.thread.start()
     def pause(self):
         self.pause_flag.set();self.log('已请求暂停；若当前邮件正在提交，将等待结果落盘。')
@@ -190,7 +190,6 @@ class Controller:
                         self.skip_row(row, self.skip_reason(row))
                         continue
                     if row['state'] != 'ready':continue
-                    if sent >= cfg['batch']:break
                     self.current=row['company'];self.current_email=row['email'];self.wait_boundary();self.check()
                     if not valid_email(row['email']) or not row['company'].strip():
                         self.skip_row(row, self.skip_reason(row))
