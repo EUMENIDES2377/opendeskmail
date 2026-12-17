@@ -189,9 +189,12 @@ class ExcelResults:
         from openpyxl.styles import PatternFill
         book=load_workbook(self.source)
         try:
-            sh=book[self.cfg['sheet']];heads=[str(c.value or '').strip() for c in sh[1]];ci=heads.index(self.cfg['company_col'])+1
+            sh=book[self.cfg['sheet']];header_row=self.cfg.get('header_row',1)
+            heads=[str(c.value or '').strip() for c in sh[header_row]]
+            mark_col=self.cfg['company_col'] or self.cfg['email_col']
+            ci=heads.index(mark_col)+1
             def column(label):
-                if label not in heads:heads.append(label);sh.cell(1,len(heads),label);sh.column_dimensions[sh.cell(1,len(heads)).column_letter].width=38
+                if label not in heads:heads.append(label);sh.cell(header_row,len(heads),label);sh.column_dimensions[sh.cell(header_row,len(heads)).column_letter].width=38
                 return heads.index(label)+1
             ni=column(self.cfg['note_col'] or '备注');si=column('本工具发送状态');ti=column('本工具发送时间');mi=column('本工具Message-ID');ri=column('本工具SMTP回复');ai=column('本工具副本核对')
             for r in self.rows.values():

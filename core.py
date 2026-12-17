@@ -29,7 +29,14 @@ def normalize(value):
     return str(value or '').strip().lower()
 
 def valid_email(value):
-    return bool(ADDRESS.fullmatch(value))
+    if not ADDRESS.fullmatch(value) or len(value) > 254:
+        return False
+    local, domain = value.rsplit('@', 1)
+    return (
+        len(local) <= 64 and not local.startswith('.') and not local.endswith('.') and '..' not in local
+        and all(0 < len(label) <= 63 and not label.startswith('-') and not label.endswith('-')
+                for label in domain.split('.'))
+    )
 
 def one_line(value):
     return re.sub(r'[\r\n\x00-\x1f]+', ' ', str(value or '')).strip()
@@ -78,32 +85,43 @@ def sheet_names(path):
     finally:
         w.close()
 
-def read_customers(path, sheet, company_col='公司名', email_col='邮箱', note_col='备注', history=(), blocked=()):
+def customer_csv_reader(stream, header_row=1):
+    reader = csv.DictReader(stream)
+    preamble = [next(reader.reader) for _ in range(header_row - 1)]
+    reader.fieldnames = [name.strip() for name in (reader.fieldnames or [])]
+    return preamble, reader
+
+
+def read_customers(path, sheet, company_col='公司名', email_col='邮箱', note_col='备注',
+                   history=(), blocked=(), *, header_row=1):
     source = []
     if Path(path).suffix.lower() == '.csv':
         with open(path, newline='', encoding='utf-8-sig') as f:
-            reader = csv.DictReader(f)
+            _, reader = customer_csv_reader(f, header_row)
             headers = reader.fieldnames or []
-            if company_col not in headers or email_col not in headers:
-                raise ValueError('找不到公司名或邮箱表头；请填写与第1行完全一致的列名。')
-            for n, row in enumerate(reader, 2):
-                source.append((n, row.get(company_col), row.get(email_col), row.get(note_col), False))
+            if (company_col and headers.count(company_col) != 1) or headers.count(email_col) != 1:
+                raise ValueError('找不到唯一的公司名或邮箱表头，请检查列名。')
+            for n, row in enumerate(reader, header_row + 1):
+                source.append((n, row.get(company_col) if company_col else '', row.get(email_col), row.get(note_col), False))
     else:
         from openpyxl import load_workbook
         w = load_workbook(path, data_only=False)
         try:
             s = w[sheet]
-            headers = [str(c.value or '').strip() for c in s[1]]
-            if headers.count(company_col) != 1 or headers.count(email_col) != 1:
-                raise ValueError('公司名、邮箱表头必须各出现一次，并位于第1行。')
-            ci, ei = headers.index(company_col)+1, headers.index(email_col)+1
+            headers = [str(c.value or '').strip() for c in s[header_row]]
+            if (company_col and headers.count(company_col) != 1) or headers.count(email_col) != 1:
+                raise ValueError('找不到唯一的公司名或邮箱表头，请检查列名。')
+            ci = headers.index(company_col)+1 if company_col else None
+            ei = headers.index(email_col)+1
             ni = headers.index(note_col)+1 if note_col in headers else None
-            for n in range(2, s.max_row+1):
-                c, e = s.cell(n, ci), s.cell(n, ei)
+            for n in range(header_row + 1, s.max_row+1):
+                e = s.cell(n, ei)
+                c = s.cell(n, ci) if ci else None
                 # Formulas in recipient/name fields are not executable customer data.
-                company = '' if c.data_type == 'f' else c.value
+                company = c.value if c is not None and c.data_type != 'f' else ''
                 email = '' if e.data_type == 'f' else e.value
-                source.append((n, company, email, s.cell(n, ni).value if ni else '', is_yellow(c)))
+                yellow = is_yellow(c) if c is not None else any(is_yellow(cell) for cell in s[n])
+                source.append((n, company, email, s.cell(n, ni).value if ni else '', yellow))
         finally:
             w.close()
     result, seen = [], set()
@@ -114,6 +132,8 @@ def read_customers(path, sheet, company_col='公司名', email_col='邮箱', not
         company, email = one_line(c), normalize(e)
         if not company and not email:
             continue
+        if not company_col and valid_email(email):
+            company = email.rsplit('@', 1)[1]
         status = 'ready'
         if not company or not valid_email(email):
             status = 'invalid'

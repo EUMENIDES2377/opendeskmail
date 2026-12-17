@@ -2,11 +2,13 @@
 import json,queue,threading,webbrowser,os
 from pathlib import Path
 import tkinter as tk
+from tkinter import font
 from tkinter import ttk,filedialog,messagebox,simpledialog
 from email.utils import getaddresses
 from core import BASE,Customer,Ledger,now,sheet_names,export_csv,smtp_connect
 from html_signature import preview_document
 from v2_model import HOME,DEFAULT,STATES,load_config,save_config,validate_account,SecureStore,templates,save_template,import_html,paste_html,import_customers,build_message,customer_fields,language,public_config,decode_html,protect_source,ProjectProfiles
+from v2_model import customer_file_name, resolve_customer_columns
 from v2_engine import Controller,Results,explain
 from v2_delivery import submit,atomic_json
 from account_guard import AccountLease
@@ -42,7 +44,6 @@ class Application:
         self.preview_cfg = None
         self.preview_window = None
         root.title('OpenDesk Mail · 开源桌面邮件工具');root.geometry(f'{min(1220,root.winfo_screenwidth()-60)}x{min(880,root.winfo_screenheight()-80)}');root.minsize(900,650)
-        import tkinter.font as font
         for name in ('TkDefaultFont','TkTextFont','TkMenuFont'):font.nametofont(name).configure(family='Microsoft YaHei UI',size=10)
         self.tabs=ttk.Notebook(root);self.tabs.pack(fill='both',expand=True,padx=10,pady=8)
         self.send_page=ttk.Frame(self.tabs,padding=10);self.template_page=ttk.Frame(self.tabs,padding=10);self.signature_page=ttk.Frame(self.tabs,padding=10);self.help_page=ttk.Frame(self.tabs,padding=10)
@@ -73,6 +74,7 @@ class Application:
     def load_project_widgets(self):
         for key, value in self.mapping.items():
             value.set(self.cfg[key])
+        self.customer_file.set(customer_file_name(self.cfg) or '未导入')
         self.sheet_box['values'] = sheet_names(self.cfg['file']) if self.cfg.get('file') and Path(self.cfg['file']).is_file() else ()
         self.new_template()
         self.refresh_templates()
@@ -188,11 +190,7 @@ class Application:
             self.new_project_button = self.button(selector, '新建项目', self.create_project)
         bar=ttk.Frame(p);bar.pack(fill='x');self.button(bar,'配置/修改账号',self.account_dialog);self.button(bar,'导入客户表',self.import_file);self.button(bar,'生成预览',self.prepare);self.button(bar,'预览选中客户',self.preview_selected)
         self.context=tk.StringVar();ttk.Label(p,textvariable=self.context,wraplength=1100).pack(fill='x',pady=5)
-        self.mapping={};maps=ttk.Frame(p);maps.pack(fill='x')
-        for key,label,width in [('sheet','工作表',18),('company_col','公司列',11),('email_col','邮箱列',11),('note_col','备注列',10),('language_col','语言列(可空)',10)]:
-            ttk.Label(maps,text=label).pack(side='left');v=tk.StringVar(value=self.cfg.get(key,''));self.mapping[key]=v
-            widget=ttk.Combobox(maps,textvariable=v,width=width) if key=='sheet' else ttk.Entry(maps,textvariable=v,width=width);widget.pack(side='left',padx=3)
-            if key=='sheet':self.sheet_box=widget
+        self.build_sheet_mapping(p)
         run=ttk.Frame(p);run.pack(fill='x',pady=5)
         for title,cmd in [('开始本批',self.start),('暂停',lambda:self.controller.pause()),('继续',self.resume),('安全停止',lambda:self.controller.stop()),('修复Excel副本',lambda:self.controller.repair()),('核查副本',self.check_copies),('导出日志',self.export)]:self.button(run,title,cmd)
         self.summary=tk.StringVar();self.detail=tk.StringVar();ttk.Label(p,textvariable=self.summary,font=('Microsoft YaHei UI',13,'bold'),wraplength=1100).pack(fill='x',pady=5);ttk.Label(p,textvariable=self.detail,wraplength=1100).pack(fill='x')
@@ -201,6 +199,45 @@ class Application:
         sy=ttk.Scrollbar(treeframe,orient='vertical',command=self.tree.yview);sx=ttk.Scrollbar(treeframe,orient='horizontal',command=self.tree.xview);self.tree.configure(yscrollcommand=sy.set,xscrollcommand=sx.set);sy.pack(side='right',fill='y');sx.pack(side='bottom',fill='x');self.tree.pack(fill='both',expand=True)
         self.log=tk.Text(p,height=6,wrap='word',state='disabled');self.log.pack(fill='both',pady=4)
         ttk.Label(p,text='成功仅表示SMTP服务器已接受，未确认客户收件。首次/重启均不会自动开始；暂停和停止会等待当前提交落盘。',wraplength=1100).pack(fill='x')
+    def build_sheet_mapping(self, parent):
+        maps = ttk.Frame(parent)
+        maps.pack(fill='x')
+        maps.columnconfigure(1, weight=1)
+        sheet = ttk.Frame(maps)
+        sheet.grid(row=0, column=0, sticky='nw')
+        ttk.Label(sheet, text='工作表').pack(side='left')
+        self.mapping = {'sheet': tk.StringVar()}
+        self.sheet_box = ttk.Combobox(sheet, textvariable=self.mapping['sheet'], width=18)
+        self.sheet_box.pack(side='left', padx=3)
+
+        self.customer_file = tk.StringVar()
+        filename = ttk.Label(maps, justify='left')
+        filename.grid(row=0, column=1, sticky='w', padx=8)
+        fields = ttk.Frame(maps)
+        fields.grid(row=1, column=0, columnspan=3, sticky='w')
+        for key, label, width in [('company_col', '公司列', 11), ('email_col', '邮箱列', 11),
+                                  ('note_col', '备注列', 10), ('language_col', '语言列(可空)', 10)]:
+            ttk.Label(fields, text=label).pack(side='left')
+            self.mapping[key] = tk.StringVar()
+            ttk.Entry(fields, textvariable=self.mapping[key], width=width).pack(side='left', padx=3)
+
+        label_font = font.nametofont('TkDefaultFont', root=self.root)
+
+        def layout(*_):
+            text = '客户文件 ' + self.customer_file.get()
+            available = maps.winfo_width() - sheet.winfo_reqwidth() - 16
+            fields_width = fields.winfo_reqwidth()
+            same_row = label_font.measure(text) + fields_width <= available
+            if same_row:
+                fields.grid_configure(row=0, column=2, columnspan=1)
+                available -= fields_width
+            else:
+                fields.grid_configure(row=1, column=0, columnspan=3)
+            filename.configure(text=text, wraplength=max(1, available))
+
+        maps.bind('<Configure>', layout)
+        self.customer_file.trace_add('write', layout)
+
     def build_templates(self):
         p=self.template_page;line=ttk.Frame(p);line.pack(fill='x');self.template_choice=tk.StringVar();self.template_box=ttk.Combobox(line,textvariable=self.template_choice,state='readonly',width=45);self.template_box.pack(side='left');self.template_box.bind('<<ComboboxSelected>>',lambda e:self.select_template())
         self.button(line,'新建',self.new_template);self.button(line,'导入TXT/HTML',self.import_template);self.button(line,'保存模板',self.save_template_ui)
@@ -321,7 +358,19 @@ class Application:
     def import_file(self):
         self.guard_edit();path=filedialog.askopenfilename(filetypes=[('客户表','*.xlsx *.csv')])
         if not path:return
-        self.cfg=import_customers(path,self.cfg,self.home);names=sheet_names(self.cfg['file']);self.sheet_box['values']=names;self.mapping['sheet'].set(names[0]);self.preview_cfg=None;save_config(self.cfg,self.home)
+        cfg=import_customers(path,self.cfg,self.home)
+        cfg.pop('header_row',None)
+        names=sheet_names(cfg['file'])
+        cfg.update({key: value.get().strip() for key,value in self.mapping.items()})
+        cfg['sheet']=names[0]
+        try:
+            cfg=resolve_customer_columns(cfg)
+        except ValueError as exc:
+            self.controller.log(f'请在准备预览前检查工作表和邮箱列：{exc}')
+        self.cfg=cfg;self.sheet_box['values']=names;self.preview_cfg=None
+        for key,value in self.mapping.items():value.set(cfg[key])
+        save_config(cfg,self.home)
+        self.customer_file.set(customer_file_name(self.cfg))
         self.controller.log('已导入快照，未修改原表。请选择表头映射后生成预览。')
     def collect_cfg(self):
         ident=self.template_ids.get(self.template_choice.get(),'');saved=templates(self.home).get(ident)
@@ -332,7 +381,9 @@ class Application:
     def prepare(self):
         self.guard_edit();cfg=self.collect_cfg()
         if not cfg.get('file'):raise ValueError('请先导入自己的客户表。')
-        self.controller.prepare(cfg);self.cfg=cfg;self.preview_cfg=public_config(cfg);save_config(cfg,self.home);self.show_rows()
+        self.controller.prepare(cfg);cfg=dict(self.controller.job['cfg'])
+        self.cfg=cfg;self.preview_cfg=public_config(cfg);save_config(cfg,self.home);self.show_rows()
+        for key,value in self.mapping.items():value.set(cfg[key])
         fields=customer_fields(cfg);names=set().union(*(item.keys() for item in fields.values())) if fields else set();names|={'company','email','note','sender'};self.variables_text.set('允许变量：'+', '.join('{{'+name+'}}' for name in sorted(names))+'。缺失、重复表头所对应的变量或未知变量不能发送；不执行模板代码，不联网翻译。')
     def show_rows(self):
         selection = self.tree.selection()

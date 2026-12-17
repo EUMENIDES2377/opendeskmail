@@ -2,10 +2,10 @@
 import hashlib,json,queue,smtplib,threading,time,msvcrt,os
 from pathlib import Path
 from dataclasses import asdict
-from core import Customer,Ledger,read_customers,address_file,now,smtp_connect,valid_email
+from core import Customer,Ledger,read_customers,customer_csv_reader,safe_csv,address_file,now,smtp_connect,valid_email
 from account_guard import AccountLease
 from app_paths import DATA_ROOT
-from v2_model import HOME,STATES,templates,language,customer_fields,build_message,template_fingerprint,public_config,digest
+from v2_model import HOME,STATES,templates,language,customer_fields,build_message,template_fingerprint,public_config,digest,resolve_customer_columns
 from v2_delivery import submit,atomic_json,verify_copies,ExcelResults,smtp_details,smtp_failure,serialize_message
 
 def explain(exc):
@@ -33,13 +33,14 @@ class Results(ExcelResults):
         if self.path.exists() and self.expected and digest(self.path)!=self.expected:raise ValueError('工作副本已被外部修改；已保留发送记录，请另存外部改动后修复，禁止因此重发。')
         if self.source.suffix.lower()=='.csv':
             import csv,datetime
-            from core import export_csv
             if digest(self.source)!=self.source_hash:raise ValueError('原导入快照已变化，请重新预览。')
-            with self.source.open(encoding='utf-8-sig',newline='') as f:reader=csv.DictReader(f);heads=list(reader.fieldnames);records=list(reader)
+            header_row=self.cfg.get('header_row',1)
+            with self.source.open(encoding='utf-8-sig',newline='') as f:
+                preamble,reader=customer_csv_reader(f,header_row);heads=list(reader.fieldnames);records=list(reader)
             note_col=self.cfg.get('note_col') or '备注'
             for col in (note_col,'本工具发送状态','本工具发送时间','本工具Message-ID','本工具SMTP回复'):
                 if col not in heads:heads.append(col)
-            for number,item in enumerate(records,2):
+            for number,item in enumerate(records,header_row+1):
                 r=self.rows.get(str(number))
                 if not r:continue
                 dt=datetime.datetime.fromisoformat(r['finished']);state=r['state'];note=('发送邮件开发信' if state=='accepted' else '发送失败' if state=='failed' else '发送状态待核实')+f'（{dt.month}.{dt.day}）'
@@ -47,7 +48,13 @@ class Results(ExcelResults):
                 original=item.get(note_col,'') or ''
                 if note not in original.splitlines():item[note_col]=note if not original.strip() or original.strip()=='待发送邮件开发信' else original.rstrip()+'\n'+note
                 item.update({'本工具发送状态':STATES.get(state,state),'本工具发送时间':r['finished'],'本工具Message-ID':r.get('message_id',''),'本工具SMTP回复':str(r.get('smtp_code',''))+' '+r.get('smtp_response','')})
-            self.path.parent.mkdir(parents=True,exist_ok=True);tmp=self.path.with_suffix('.tmp.csv');export_csv(tmp,heads,[[r.get(c,'') for c in heads] for r in records]);tmp.replace(self.path)
+            self.path.parent.mkdir(parents=True,exist_ok=True);tmp=self.path.with_suffix('.tmp.csv')
+            with tmp.open('w',encoding='utf-8-sig',newline='') as f:
+                writer=csv.writer(f)
+                writer.writerows([safe_csv(value) for value in row] for row in preamble)
+                writer.writerow(heads)
+                writer.writerows([safe_csv(record.get(col,'')) for col in heads] for record in records)
+            tmp.replace(self.path)
         else:super().write()
         if self.path.exists():self.expected=digest(self.path)
         self.persist()
@@ -121,7 +128,8 @@ class Controller:
             if self.busy:raise ValueError('任务仍在运行，请先安全停止。')
             cfg=public_config(cfg);cfg['storage']=str(self.root);all_templates=templates(self.root)
             if cfg.get('template_id') not in all_templates:raise ValueError('请保存并选择一个本地模板。')
-            fields=customer_fields(cfg);customers=read_customers(cfg['file'],cfg['sheet'],cfg['company_col'],cfg['email_col'],cfg['note_col'],self.ledger.blocked(),self.suppression());rows=[]
+            cfg=resolve_customer_columns(cfg)
+            fields=customer_fields(cfg);customers=read_customers(cfg['file'],cfg['sheet'],cfg['company_col'],cfg['email_col'],cfg['note_col'],self.ledger.blocked(),self.suppression(),header_row=cfg.get('header_row',1));rows=[]
             for c in customers:
                 row=asdict(c);row['state']=row.pop('status');row['reason']='';row['template_id']=cfg['template_id']
                 if row['state']=='ready':

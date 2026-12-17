@@ -68,6 +68,60 @@ class V2Tests(unittest.TestCase):
     def test_import_creates_stable_copy_before_sending(self):
         before=self.source.read_bytes();rows=self.controller.prepare(self.cfg);p=Path(self.controller.job['output']);self.assertTrue(p.exists());self.assertEqual(len(rows),2)
         again=import_customers(self.source,self.cfg,self.home);self.assertEqual(again['file'],self.cfg['file']);self.assertEqual(self.source.read_bytes(),before)
+    def test_preview_finds_email_below_intro_rows_and_skips_invalid_rows(self):
+        source = self.root / 'ai-customers.xlsx'
+        book = Workbook()
+        sheet = book.active
+        sheet.title = 'Clients'
+        sheet.append(['Australian leads'])
+        sheet.append(['Compiled list'])
+        sheet.append(['Website', 'Company Name', ' 联系邮箱（Email） ', 'Notes'])
+        sheet.append(['https://example.org', 'Example A', ' sales@example.org ', 'Fleet'])
+        sheet.append(['', 'Example B', 'first@example.org,second@example.org', ''])
+        sheet.append(['', 'Example C', 'invalid@example..org', ''])
+        sheet.append(['', 'Example D', 'sales@example.org', ''])
+        book.save(source)
+        book.close()
+        cfg = import_customers(source, self.cfg, self.home)
+        rows = self.controller.prepare(cfg)
+        self.assertEqual([(row['row'], row['state']) for row in rows],
+                         [(4, 'ready'), (5, 'skipped'), (6, 'skipped'), (7, 'duplicate')])
+        self.assertEqual(self.controller.job['cfg']['email_col'], '联系邮箱（Email）')
+        self.assertEqual(str(self.controller.message(rows[0])['To']), 'sales@example.org')
+        output = load_workbook(self.controller.job['output'])
+        try:
+            self.assertEqual(output['Clients']['A1'].value, 'Australian leads')
+            self.assertIn('本工具发送状态', [cell.value for cell in output['Clients'][3]])
+        finally:
+            output.close()
+
+    def test_email_only_csv_and_result_row_mapping(self):
+        source = self.root / 'email-only.csv'
+        source.write_text('Generated leads\nRegion, E-mail Address \nAU,one@example.org\nAU,invalid\n',
+                          encoding='utf-8')
+        cfg = import_customers(source, dict(self.cfg, sheet='CSV'), self.home)
+        ready, skipped = self.controller.prepare(cfg)
+        self.assertEqual((ready['row'], ready['company'], ready['state']), (3, 'example.org', 'ready'))
+        self.assertEqual((skipped['row'], skipped['state']), (4, 'skipped'))
+        results = Results(self.controller.job['cfg'])
+        results.record(dict(row=3, state='accepted', finished='2026-12-17T12:00:00+08:00'))
+        output = results.path.read_text(encoding='utf-8-sig').splitlines()
+        self.assertEqual(output[0], 'Generated leads')
+        self.assertIn('服务器已接受', output[2])
+        self.assertNotIn('服务器已接受', output[3])
+
+    def test_preview_requires_valid_email_data_and_disambiguates_columns(self):
+        source = self.root / 'ambiguous.csv'
+        source.write_text('Contact Email,Company Email\nhello@example.org,buy@example.org\n', encoding='utf-8')
+        cfg = import_customers(source, dict(self.cfg, sheet='CSV'), self.home)
+        with self.assertRaisesRegex(ValueError, '多个有效'):
+            self.controller.prepare(cfg)
+        self.assertEqual(self.controller.prepare(dict(cfg, email_col='Company Email'))[0]['email'],
+                         'buy@example.org')
+        source.write_text('Email\nnot an email\n', encoding='utf-8')
+        cfg = import_customers(source, dict(self.cfg, sheet='CSV'), self.home)
+        with self.assertRaisesRegex(ValueError, '没有找到带有效地址'):
+            self.controller.prepare(cfg)
     def test_language_matches_existing_local_templates(self):
         cfg=dict(self.cfg,language_col='语言');rows=self.controller.prepare(cfg);self.assertEqual([r['template_id'] for r in rows],[self.ids['en'],self.ids['es']])
     def test_unknown_language_held(self):

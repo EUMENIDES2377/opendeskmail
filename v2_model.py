@@ -1,9 +1,11 @@
 """Local-only configuration, imported workbooks and deterministic MIME templates."""
 import copy,hashlib,html,json,mimetypes,re,shutil,tempfile
+import csv
+import unicodedata
 from pathlib import Path
 from email.message import EmailMessage
 from email.utils import formataddr,formatdate,make_msgid
-from core import BASE,Customer,read_customers,normalize,valid_email
+from core import BASE,Customer,read_customers,normalize,valid_email,customer_csv_reader
 from html_signature import load_signature,body_html,plain_text,decode_html
 from desktop_runtime import atomic_json
 from credentials import CredentialStore
@@ -17,7 +19,7 @@ STATES={'ready':'待发送','accepted':'服务器已接受','failed':'发送失�
         'history':'已有记录','yellow':'已标黄','duplicate':'重复邮箱','invalid':'无效字段','blocked':'不再联系/已回复','template_error':'模板或变量缺失'}
 
 def digest(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-def public_config(value):return {k:v for k,v in value.items() if k in DEFAULT or k in ('file','storage','import_id')}
+def public_config(value):return {k:v for k,v in value.items() if k in DEFAULT or k in ('file','storage','import_id','header_row')}
 def load_config(root=HOME):
     root=Path(root);path=root/'config/settings.json';cfg=DEFAULT.copy()
     if path.exists():cfg.update(public_config(json.loads(path.read_text('utf-8'))))
@@ -145,6 +147,82 @@ def import_customers(path,cfg,root=HOME):
     atomic_json(folder/'import.json',metadata)
     return dict(cfg,file=str(snapshot),storage=str(root),import_id=key)
 
+def customer_file_name(cfg):
+    source = cfg.get('file')
+    if not source:
+        return ''
+    snapshot = Path(source)
+    if cfg.get('import_id'):
+        try:
+            metadata = json.loads(snapshot.with_name('import.json').read_text('utf-8'))
+        except (OSError, ValueError):
+            metadata = {}
+        if isinstance(metadata, dict):
+            original = metadata.get('original')
+            if isinstance(original, str) and Path(original).name:
+                return Path(original).name
+    return snapshot.name
+
+
+EMAIL_HEADERS = {
+    '邮箱', '电子邮箱', '电子邮件', '邮件地址', '邮箱地址', '电子邮件地址',
+    '联系邮箱', '联系人邮箱', '公司邮箱', '企业邮箱', '客户邮箱',
+    'email', 'emails', 'emailaddress', 'contactemail', 'companyemail', 'businessemail',
+    'primaryemail', '邮箱email', '电子邮箱email', 'email邮箱', '邮箱地址emailaddress',
+    '联系邮箱email', '公司邮箱email', '电子邮件email',
+}
+COMPANY_HEADERS = {'公司', '公司名', '公司名称', '企业名称', '客户名称', 'company',
+                   'companyname', 'businessname', 'organisation', 'organization'}
+
+
+def header_key(value):
+    return re.sub(r'[\W_]+', '', unicodedata.normalize('NFKC', value).casefold())
+
+
+def resolve_customer_columns(cfg):
+    source = Path(cfg['file'])
+    if source.suffix.lower() == '.csv':
+        with source.open(encoding='utf-8-sig', newline='') as stream:
+            rows = list(csv.reader(stream))
+    else:
+        from openpyxl import load_workbook
+        book = load_workbook(source, read_only=True)
+        try:
+            rows = [tuple(cell.value if cell.data_type != 'f' else None for cell in row)
+                    for row in book[cfg['sheet']].iter_rows()]
+        finally:
+            book.close()
+
+    configured_email = cfg.get('email_col')
+    configured_company = cfg.get('company_col')
+    for i, row in enumerate(rows):
+        headers = [str(value or '').strip() for value in row]
+        candidates = [j for j, name in enumerate(headers)
+                      if name and (name == configured_email or header_key(name) in EMAIL_HEADERS)]
+        if not candidates:
+            continue
+        usable = [j for j in candidates if any(
+            j < len(data) and valid_email(normalize(data[j])) for data in rows[i + 1:]
+        )]
+        if not usable:
+            continue
+        exact = [j for j in usable if headers[j] == configured_email]
+        choices = exact or usable
+        if len(choices) != 1 or headers.count(headers[choices[0]]) != 1:
+            raise ValueError('找到多个有效的邮箱列，请在“邮箱列”填写唯一的列标题，或先区分重复标题。')
+        email_col = headers[choices[0]]
+        companies = [name for name in headers if name and name != email_col and
+                     header_key(name) in COMPANY_HEADERS and headers.count(name) == 1]
+        company_col = (configured_company if configured_company and configured_company != email_col
+                       and headers.count(configured_company) == 1 else
+                       companies[0] if len(companies) == 1 else '')
+        resolved = dict(cfg, email_col=email_col, company_col=company_col)
+        resolved.pop('header_row', None)
+        if i:
+            resolved['header_row'] = i + 1
+        return resolved
+    raise ValueError('没有找到带有效地址的邮箱列。请使用“邮箱”或“Email”等列标题，并在下方填写单个邮箱地址。')
+
 LANG={'english':'en','英语':'en','en':'en','español':'es','spanish':'es','西语':'es','西班牙语':'es','es':'es','portuguese':'pt','português':'pt','葡语':'pt','葡萄牙语':'pt','pt':'pt'}
 def language(value):return LANG.get(str(value).strip().casefold(),str(value).strip().casefold())
 def templates(root=HOME):
@@ -178,21 +256,20 @@ def merge(text,fields,escape=False):
     return result
 
 def customer_fields(cfg):
-    source=Path(cfg['file']);records={}
+    source=Path(cfg['file']);records={};header_row=cfg.get('header_row',1)
     if source.suffix.lower()=='.csv':
-        import csv
         with source.open(encoding='utf-8-sig',newline='') as f:
-            reader=csv.DictReader(f)
+            _, reader=customer_csv_reader(f,header_row)
             if cfg.get('language_col') and cfg['language_col'] not in (reader.fieldnames or []):raise ValueError('所配置的语言列表头不存在。')
-            for row,item in enumerate(reader,2):records[row]=item
+            for row,item in enumerate(reader,header_row+1):records[row]=item
     else:
         from openpyxl import load_workbook
         b=load_workbook(source,data_only=False)
         try:
-            sh=b[cfg['sheet']];headers=[str(c.value or '').strip() for c in sh[1]]
+            sh=b[cfg['sheet']];headers=[str(c.value or '').strip() for c in sh[header_row]]
             duplicates={name for name in headers if name and headers.count(name)>1}
             if cfg.get('language_col') and cfg['language_col'] not in headers:raise ValueError('所配置的语言列表头不存在。')
-            for row in sh.iter_rows(min_row=2):records[row[0].row]={headers[i]:c.value if c.data_type!='f' and headers[i] not in duplicates else None for i,c in enumerate(row) if headers[i]}
+            for row in sh.iter_rows(min_row=header_row+1):records[row[0].row]={headers[i]:c.value if c.data_type!='f' and headers[i] not in duplicates else None for i,c in enumerate(row) if headers[i]}
         finally:b.close()
     return records
 
