@@ -18,7 +18,10 @@ def main():
     subprocess.run(args,check=True)
     subprocess.run([str(python),'-m','unittest','discover','-s','tests','-q'],check=True)
     shortcut=ROOT/'create_shortcut.ps1'
-    if '--no-shortcut' not in sys.argv:subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(shortcut)],check=True)
+    if '--no-shortcut' not in sys.argv:
+        subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(shortcut)],check=True)
+        print('Installation complete. Open OpenDesk Mail from its desktop shortcut. No email has been sent.')
+        return
     print('Installation complete. Double-click launch.bat. No email has been sent.')
 
 if __name__=='__main__':
