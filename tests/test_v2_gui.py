@@ -182,4 +182,52 @@ class V2GuiTests(unittest.TestCase):
         self.assertIn('已达到当日尝试上限', self.controller.last)
         self.assertEqual(sent, ['three@example.com'])
 
+    def test_remove_active_project_returns_to_default_and_keeps_shared_history(self):
+        self.controller.close()
+        save_config(dict(DEFAULT, market='Default', sender='sender@example.org',
+                         host='smtp.example.org', port=465), self.home)
+        app = Application(self.root, home=self.home, enable_projects=True)
+        self.instance = app
+        self.addCleanup(app.projects.close)
+        self.controller = app.controller
+        project = app.projects.create('To remove')
+        app.project_box['values'] = list(app.projects.names.values())
+        self.root.deiconify()
+        self.root.update()
+        tkapp = app.project_box.tk
+        popdown = tkapp.call('ttk::combobox::PopdownWindow', str(app.project_box))
+        listbox = f'{popdown}.f.l'
+        tkapp.call('ttk::combobox::Post', str(app.project_box))
+        self.root.update()
+        _, top, _, height = tkapp.splitlist(tkapp.call(listbox, 'bbox', 1))
+        with patch.object(app, 'show_project_menu') as menu:
+            tkapp.call('event', 'generate', listbox, '<Button-3>', '-x', 5,
+                       '-y', int(top) + int(height) // 2)
+            self.root.update()
+        menu.assert_called_once()
+        self.assertEqual(menu.call_args.args[0], 'To remove')
+        self.assertEqual(app.project, 'default')
+        app.project_choice.set('To remove')
+        self.assertTrue(app.select_project())
+        self.controller = app.controller
+        old_home = app.home
+        from core import Customer
+        customer = Customer(2, 'Example', 'recipient@example.org')
+        attempt = app.controller.ledger.claim(app.cfg['sender'], customer, 'Example', 300,
+                                              '<example@example.org>')
+        app.controller.ledger.finish(attempt, 'accepted')
+        with patch('v2_gui.messagebox.askyesno', return_value=False):
+            app.remove_project(project)
+        self.assertEqual(app.project, project)
+        with patch('v2_gui.messagebox.askyesno', return_value=True):
+            app.remove_project(project)
+        self.controller = app.controller
+        self.assertEqual(app.project, 'default')
+        self.assertNotIn('To remove', app.project_box['values'])
+        self.assertTrue(old_home.is_dir())
+        self.assertIn(customer.email, app.controller.ledger.blocked())
+        self.assertEqual(app.controller.snapshot(app.cfg['sender'])['today'], 1)
+        saved = json.loads(app.projects.index.read_text('utf-8'))
+        self.assertEqual(saved, {'active': 'default', 'names': {'default': 'Default'}})
+
 if __name__=='__main__':unittest.main()

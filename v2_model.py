@@ -111,6 +111,17 @@ class ProjectProfiles:
             raise
         return project
 
+    def remove(self, project):
+        if project == self.default:
+            raise ValueError('默认项目不能删除。')
+        self.home(project)
+        if project == self.active:
+            raise ValueError('请先切换到其他项目再删除。')
+        names = dict(self.names)
+        del names[project]
+        atomic_json(self.index, {'active': self.active, 'names': names})
+        self.names = names
+
     def save_account(self, cfg):
         account = load_config(self.root)
         account.update({key: cfg[key] for key in SHARED_ACCOUNT_FIELDS})

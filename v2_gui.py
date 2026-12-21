@@ -138,10 +138,61 @@ class Application:
         self.project_choice.set(self.projects.names[project])
         self.select_project()
 
+    def remove_project(self, project):
+        try:
+            self.guard_edit()
+            if project == self.projects.default:
+                return
+            name = self.projects.names[project]
+            if not messagebox.askyesno(
+                '删除发送项目',
+                f'从发送项目列表删除“{name}”？\n项目文件和共享发送历史会保留。',
+                parent=self.root,
+            ):
+                return
+            self.guard_edit()
+            if project == self.project:
+                self.project_choice.set(self.projects.names[self.projects.default])
+                if not self.select_project():
+                    return
+            self.projects.remove(project)
+            self.project_box['values'] = list(self.projects.names.values())
+        except Exception as exc:
+            self.error(exc)
+
+    def show_project_menu(self, name, x, y):
+        if self.project_box.instate(['disabled']) or self.controller.busy or self.aux_busy:
+            return 'break'
+        project = next((key for key, value in self.projects.names.items() if value == name), None)
+        if project is None:
+            return 'break'
+        self.project_menu.entryconfigure(
+            0, command=lambda: self.remove_project(project),
+            state='disabled' if project == self.projects.default else 'normal',
+        )
+        try:
+            self.project_menu.tk_popup(x, y)
+        finally:
+            self.project_menu.grab_release()
+        return 'break'
+
+    def show_project_list_menu(self, listbox, local_y, x, y):
+        tkapp = self.project_box.tk
+        index = tkapp.call(listbox, 'nearest', local_y)
+        bounds = tkapp.call(listbox, 'bbox', index)
+        if not bounds:
+            return 'break'
+        _, top, _, height = map(int, tkapp.splitlist(bounds))
+        if not top <= int(local_y) < top + height:
+            return 'break'
+        name = tkapp.call(listbox, 'get', index)
+        tkapp.call('ttk::combobox::Unpost', str(self.project_box))
+        return self.show_project_menu(name, int(x), int(y))
+
     def select_project(self, _event=None):
         project = next(key for key, name in self.projects.names.items() if name == self.project_choice.get())
         if project == self.project:
-            return
+            return True
         try:
             self.guard_edit()
             self.save_project_widgets()
@@ -161,9 +212,11 @@ class Application:
             self.cfg = cfg
             self.preview_cfg = None
             self.load_project_widgets()
+            return True
         except Exception as exc:
             self.project_choice.set(self.projects.names[self.project])
             self.error(exc)
+            return False
 
     def error(self,exc):messagebox.showerror('操作未执行或已暂停',explain(exc),parent=self.root)
     def guard_edit(self):
@@ -187,6 +240,15 @@ class Application:
                                            values=list(self.projects.names.values()), state='readonly', width=51)
             self.project_box.pack(side='left')
             self.project_box.bind('<<ComboboxSelected>>', self.select_project)
+            self.project_menu = tk.Menu(self.project_box, tearoff=False)
+            self.project_menu.add_command(label='删除项目')
+            self.project_box.bind('<Button-3>', lambda event: self.show_project_menu(
+                self.project_choice.get(), event.x_root, event.y_root))
+            # ttk owns the popdown listbox, so bind through its Tcl widget path.
+            popdown = self.project_box.tk.call('ttk::combobox::PopdownWindow', str(self.project_box))
+            callback = self.project_box.register(self.show_project_list_menu)
+            self.project_box.tk.call('bind', f'{popdown}.f.l', '<Button-3>',
+                                     f'{callback} %W %y %X %Y\nbreak')
             self.new_project_button = self.button(selector, '新建项目', self.create_project)
         bar=ttk.Frame(p);bar.pack(fill='x');self.button(bar,'配置/修改账号',self.account_dialog);self.button(bar,'导入客户表',self.import_file);self.button(bar,'生成预览',self.prepare);self.button(bar,'预览选中客户',self.preview_selected)
         self.context=tk.StringVar();ttk.Label(p,textvariable=self.context,wraplength=1100).pack(fill='x',pady=5)
