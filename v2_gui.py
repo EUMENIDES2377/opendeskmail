@@ -259,7 +259,7 @@ class Application:
         ttk.Label(p,text='正文与签名分别保存，每封只追加一次已配置签名。模板自带签名时请先移除重复部分。图片以CID内嵌，最终显示需本人授权测试邮件后核对；不同客户端不能保证像素级一致。',wraplength=1100).pack(fill='x')
     def build_help(self):
         p=self.help_page;ttk.Label(p,text='本软件运行不调用Codex、ChatGPT、豆包或其他在线AI。配置/安装不等于授权群发。',wraplength=1000).pack(anchor='w',pady=10)
-        for name in ['使用说明.md','邮箱配置说明.md','给其他AI的配置提示词.md','签名导入说明.md','故障排查.md','功能对照.md']:
+        for name in ['00-安装与使用.txt','使用说明.txt','邮箱配置说明.txt','给其他AI的配置提示词.txt','签名导入说明.txt','故障排查.txt','功能对照.txt']:
             ttk.Button(p,text=name,command=lambda n=name:os.startfile(str(BASE/n))).pack(anchor='w',pady=5)
         ttk.Label(p,text='用户数据目录：'+str(self.home)+'\n凭据：Windows凭据管理器；不可用时只保留内存。\n账号、客户、签名与日志不保存在源码目录。可按用户授权使用AI安全配置入口。',wraplength=1000).pack(anchor='w',pady=12)
         for name in ('已发邮箱.txt','已回复邮箱.txt','不再联系.txt'):

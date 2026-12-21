@@ -1,0 +1,36 @@
+﻿OpenDesk Mail 安装与使用
+=======================
+
+1. 完整解压 ZIP，然后打开解压后的项目文件夹。
+
+2. 检查 Python
+   本源码包需要 Windows 版 Python 3.10 或更高版本，并包含 Tkinter。
+   项目验证使用 Windows 64 位 Python 3.12。
+   如果电脑上已有符合要求的 Python，可以直接进行下一步。
+   Python 官方下载：https://www.python.org/downloads/windows/
+
+3. 安装
+   双击 install.bat。Windows 隐藏扩展名时，它会显示为 install。
+   安装程序会创建项目专用的 Python 环境、安装依赖并运行检查。
+   首次安装依赖通常需要联网。
+   看到 “Installation complete” 后，按任意键关闭安装窗口。
+   如果安装失败，请查看窗口前面显示的具体报错，再参照故障排查.txt。
+
+4. 启动
+   双击桌面上的 OpenDesk Mail 快捷方式，也可以双击项目目录中的 launch.bat。
+   如果系统隐藏扩展名，它会显示为 launch。
+   想先熟悉界面，可以运行离线演示.bat。演示使用虚构客户和模拟发送。
+
+5. 首次使用
+   参照邮箱配置说明.txt 设置发件账号。
+   导入模板和客户表后，先生成预览，核对收件人、主题和正文。
+
+相关文档
+--------
+   使用说明.txt
+   邮箱配置说明.txt
+   签名导入说明.txt
+   故障排查.txt
+   功能对照.txt
+   给其他AI的配置提示词.txt
+   本地开发验证记录.txt
