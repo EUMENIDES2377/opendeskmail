@@ -4,7 +4,7 @@ import hashlib,json,re
 ROOT=Path(__file__).resolve().parents[1]
 MODULES='account_guard app_paths app configure core credentials demo desktop desktop_runtime first_run html_signature mail_archive main mime_check v2_delivery v2_engine v2_gui v2_model setup_local'.split()
 DOCUMENTS=['00-安装与使用.txt','README.md','AGENTS.md','ARCHITECTURE.md','SECURITY.md','CONTRIBUTING.md','CHANGELOG.md','DEPENDENCIES.md','BUILDING.md','THIRD_PARTY_NOTICES.md','使用说明.txt','邮箱配置说明.txt','给其他AI的配置提示词.txt','签名导入说明.txt','故障排查.txt','功能对照.txt','本地开发验证记录.txt']
-OTHER=['.gitignore','LICENSE','THIRD_PARTY_MAILMERGE_LICENSE.txt','requirements.txt','requirements-windows-py312.lock.txt','config.example.json','install.bat','launch.bat','离线演示.bat','create_shortcut.ps1']
+OTHER=['.gitignore','LICENSE','THIRD_PARTY_MAILMERGE_LICENSE.txt','requirements.txt','requirements-windows-py312.lock.txt','config.example.json','install.bat','launch.bat','launch-second.bat','离线演示.bat','create_shortcut.ps1']
 EXAMPLES=['examples/ai-config.example.json','examples/test-mail.example.json','examples/customers.example.csv','examples/signature/signature.example.html','examples/signature/logo.example.png','examples/templates/english.example.txt','examples/templates/spanish.example.txt','examples/templates/portuguese.example.txt','examples/templates/body.example.html']
 
 def source_files():

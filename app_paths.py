@@ -13,8 +13,11 @@ def data_root(environ=None):
     path=path.resolve()
     if path==CODE_ROOT or CODE_ROOT in path.parents:raise ValueError('用户运行数据必须放在程序/源代码目录以外。')
     return path
-def profile_home(name='default',environ=None):
+def profile_home(name=None,environ=None):
+    env = os.environ if environ is None else environ
+    if name is None:
+        name = env.get('OPENDESK_MAIL_PROFILE') or 'default'
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',name):raise ValueError('配置名称仅支持字母、数字、下划线和短横线。')
-    return data_root(environ)/'profiles'/name
+    return data_root(env)/'profiles'/name
 DATA_ROOT=data_root()
 USER_HOME=profile_home()
