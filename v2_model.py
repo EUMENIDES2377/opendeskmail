@@ -242,6 +242,11 @@ def save_template(value,root=HOME):
     root=Path(root);all_items=templates(root);ident=value.get('id') or hashlib.sha256((value['name']+'|'+language(value['language'])).encode()).hexdigest()[:16]
     value=dict(value,id=ident,language=language(value['language']));all_items[ident]=value;atomic_json(root/'config/templates.json',all_items);return ident
 
+def remove_template(ident, root=HOME):
+    items = templates(root)
+    del items[ident]
+    atomic_json(Path(root)/'config/templates.json', items)
+
 def import_html(path,root=HOME,kind='signature'):
     sig=load_signature(path);folder=Path(root)/'assets'/kind/sig.fingerprint[:20];folder.mkdir(parents=True,exist_ok=True);markup=sig.markup
     for asset in sig.images:

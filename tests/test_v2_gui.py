@@ -230,4 +230,27 @@ class V2GuiTests(unittest.TestCase):
         saved = json.loads(app.projects.index.read_text('utf-8'))
         self.assertEqual(saved, {'active': 'default', 'names': {'default': 'Default'}})
 
+    def test_delete_template_preserves_other_templates_and_invalidates_preview(self):
+        app = self.app()
+        from v2_model import templates
+        item = dict(language='en', subject='Example', format='text', body='Hello', attachments=[])
+        keep = save_template(dict(item, name='Keep'), self.home)
+        remove = save_template(dict(item, name='Remove'), self.home)
+        source = Path(self.tmp.name)/'example.csv'
+        source.write_text('公司名称,邮箱\nExample,recipient@example.org\n', encoding='utf-8')
+        app.cfg = import_customers(source, dict(app.cfg, sheet='CSV', template_id=remove), self.home)
+        app.refresh_templates()
+        app.mapping['sheet'].set('CSV')
+        app.prepare()
+        with patch('v2_gui.messagebox.askyesno', return_value=False):
+            app.delete_template(remove)
+        self.assertIn(remove, templates(self.home))
+        with patch('v2_gui.messagebox.askyesno', return_value=True):
+            app.delete_template(remove)
+        self.assertEqual(list(templates(self.home)), [keep])
+        self.assertEqual(app.template_choice.get(), '')
+        self.assertEqual(app.edit_id, '')
+        with self.assertRaisesRegex(ValueError, '重新生成预览'):
+            app.controller.check()
+
 if __name__=='__main__':unittest.main()

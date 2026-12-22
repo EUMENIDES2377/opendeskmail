@@ -8,7 +8,7 @@ from email.utils import getaddresses
 from core import BASE,Customer,Ledger,now,sheet_names,export_csv,smtp_connect
 from html_signature import preview_document
 from v2_model import HOME,DEFAULT,STATES,load_config,save_config,validate_account,SecureStore,templates,save_template,import_html,paste_html,import_customers,build_message,customer_fields,language,public_config,decode_html,protect_source,ProjectProfiles
-from v2_model import customer_file_name, resolve_customer_columns
+from v2_model import customer_file_name, resolve_customer_columns, remove_template
 from v2_engine import Controller,Results,explain
 from v2_delivery import submit,atomic_json
 from account_guard import AccountLease
@@ -176,8 +176,15 @@ class Application:
             self.project_menu.grab_release()
         return 'break'
 
-    def show_project_list_menu(self, listbox, local_y, x, y):
-        tkapp = self.project_box.tk
+    def bind_choice_menu(self, box, handler):
+        box.bind('<Button-3>', lambda event: handler(box.get(), event.x_root, event.y_root))
+        popdown = box.tk.call('ttk::combobox::PopdownWindow', str(box))
+        callback = box.register(lambda listbox, local_y, x, y:
+                                self.show_choice_list_menu(box, handler, listbox, local_y, x, y))
+        box.tk.call('bind', f'{popdown}.f.l', '<Button-3>', f'{callback} %W %y %X %Y\nbreak')
+
+    def show_choice_list_menu(self, box, handler, listbox, local_y, x, y):
+        tkapp = box.tk
         index = tkapp.call(listbox, 'nearest', local_y)
         bounds = tkapp.call(listbox, 'bbox', index)
         if not bounds:
@@ -186,8 +193,8 @@ class Application:
         if not top <= int(local_y) < top + height:
             return 'break'
         name = tkapp.call(listbox, 'get', index)
-        tkapp.call('ttk::combobox::Unpost', str(self.project_box))
-        return self.show_project_menu(name, int(x), int(y))
+        tkapp.call('ttk::combobox::Unpost', str(box))
+        return handler(name, int(x), int(y))
 
     def select_project(self, _event=None):
         project = next(key for key, name in self.projects.names.items() if name == self.project_choice.get())
@@ -242,13 +249,7 @@ class Application:
             self.project_box.bind('<<ComboboxSelected>>', self.select_project)
             self.project_menu = tk.Menu(self.project_box, tearoff=False)
             self.project_menu.add_command(label='删除项目')
-            self.project_box.bind('<Button-3>', lambda event: self.show_project_menu(
-                self.project_choice.get(), event.x_root, event.y_root))
-            # ttk owns the popdown listbox, so bind through its Tcl widget path.
-            popdown = self.project_box.tk.call('ttk::combobox::PopdownWindow', str(self.project_box))
-            callback = self.project_box.register(self.show_project_list_menu)
-            self.project_box.tk.call('bind', f'{popdown}.f.l', '<Button-3>',
-                                     f'{callback} %W %y %X %Y\nbreak')
+            self.bind_choice_menu(self.project_box, lambda *args: self.show_project_menu(*args))
             self.new_project_button = self.button(selector, '新建项目', self.create_project)
         bar=ttk.Frame(p);bar.pack(fill='x');self.button(bar,'配置/修改账号',self.account_dialog);self.button(bar,'导入客户表',self.import_file);self.button(bar,'生成预览',self.prepare);self.button(bar,'预览选中客户',self.preview_selected)
         self.context=tk.StringVar();ttk.Label(p,textvariable=self.context,wraplength=1100).pack(fill='x',pady=5)
@@ -302,6 +303,9 @@ class Application:
 
     def build_templates(self):
         p=self.template_page;line=ttk.Frame(p);line.pack(fill='x');self.template_choice=tk.StringVar();self.template_box=ttk.Combobox(line,textvariable=self.template_choice,state='readonly',width=45);self.template_box.pack(side='left');self.template_box.bind('<<ComboboxSelected>>',lambda e:self.select_template())
+        self.template_menu = tk.Menu(self.template_box, tearoff=False)
+        self.template_menu.add_command(label='删除模板')
+        self.bind_choice_menu(self.template_box, self.show_template_menu)
         self.button(line,'新建',self.new_template);self.button(line,'导入TXT/HTML',self.import_template);self.button(line,'保存模板',self.save_template_ui)
         fields=ttk.Frame(p);fields.pack(fill='x',pady=6);self.tv={}
         for key,label,default,width in [('name','模板名称','',24),('language','语言标签','en',12),('subject','邮件主题','',48)]:
@@ -500,6 +504,44 @@ class Application:
         self.run_aux(lambda:(self.controller.copy_checker(cfg,pwd,results),self.controller.repair(),'只读副本核查完成，未发信；请查看工作副本。')[-1])
     def new_template(self):
         self.guard_edit();self.edit_id='';self.template_html='';self.attachments=[];self.tv['name'].set('');self.tv['subject'].set('');self.tv['language'].set('en');self.format.set('text');self.resource_dir='';self.body.delete('1.0','end')
+    def show_template_menu(self, name, x, y):
+        ident = self.template_ids.get(name)
+        if ident is None or self.controller.busy or self.aux_busy:
+            return 'break'
+        self.template_menu.entryconfigure(0, command=lambda: self.delete_template(ident))
+        try:
+            self.template_menu.tk_popup(x, y)
+        finally:
+            self.template_menu.grab_release()
+        return 'break'
+
+    def delete_template(self, ident):
+        try:
+            self.guard_edit()
+            item = templates(self.home)[ident]
+            if not messagebox.askyesno(
+                '删除模板', f'删除模板“{item["name"]}”？删除后需重新生成发送预览。',
+                parent=self.root,
+            ):
+                return
+            self.guard_edit()
+            remove_template(ident, self.home)
+            if self.cfg.get('template_id') == ident:
+                self.cfg['template_id'] = ''
+            if self.template_ids.get(self.template_choice.get()) == ident:
+                self.template_choice.set('')
+            if self.edit_id == ident:
+                self.new_template()
+            self.template_ids = {name: key for name, key in self.template_ids.items() if key != ident}
+            self.template_box['values'] = list(self.template_ids)
+            self.preview_cfg = None
+            if self.projects:
+                self.save_project_widgets()
+            else:
+                save_config(self.cfg, self.home)
+        except Exception as exc:
+            self.error(exc)
+
     def refresh_templates(self):
         self.template_ids={v['name']+' ['+v['language']+']':k for k,v in templates(self.home).items()};self.template_box['values']=list(self.template_ids)
         selected=next((name for name,key in self.template_ids.items() if key==self.cfg.get('template_id')),next(iter(self.template_ids),''));self.template_choice.set(selected)
