@@ -1,7 +1,7 @@
 import gc,json,tempfile,tkinter as tk,unittest,time
 from pathlib import Path
 from unittest.mock import patch,Mock
-from v2_model import DEFAULT,import_customers,save_config,save_template
+from v2_model import DEFAULT,import_customers,load_config,save_config,save_template,templates
 from v2_gui import Application
 from v2_engine import Controller
 from test_v2 import FastLease
@@ -60,6 +60,41 @@ class V2GuiTests(unittest.TestCase):
     def test_unsaved_template_edit_blocks_preview(self):
         app=self.app();app.tv['name'].set('Example');app.tv['subject'].set('Hello');app.body.insert('1.0','Example body');app.save_template_ui();app.body.insert('end',' changed')
         with self.assertRaises(ValueError):app.collect_cfg()
+
+    def test_right_click_deletes_the_clicked_template(self):
+        template = dict(language='en', subject='Hello', body='Example body')
+        first = save_template(dict(template, name='First'), self.home)
+        second = save_template(dict(template, name='Second'), self.home)
+        app = self.app()
+        self.root.deiconify()
+        app.tabs.select(app.template_page)
+        self.root.update()
+        tk_app = self.root.tk
+        tk_app.call('ttk::combobox::Post', app.template_box)
+        self.root.update()
+        popup = tk_app.call('ttk::combobox::PopdownWindow', app.template_box)
+        listbox = f'{popup}.f.l'
+        x, y, _, _ = tk_app.splitlist(tk_app.call(listbox, 'bbox', 1))
+        with patch.object(app.template_menu, 'tk_popup') as menu:
+            tk_app.call('event', 'generate', listbox, '<Button-3>', '-x', x, '-y', y)
+            menu.assert_called_once()
+        with patch('v2_gui.messagebox.askyesno', side_effect=[False, True]):
+            app.template_menu.invoke(0)
+            self.assertIn(second, templates(self.home))
+            app.template_menu.invoke(0)
+        self.assertEqual(set(templates(self.home)), {first})
+        self.assertEqual(app.template_choice.get(), 'First [en]')
+        self.assertEqual(app.edit_id, first)
+
+        app.cfg['template_id'] = first
+        save_config(app.cfg, self.home)
+        with patch('v2_gui.messagebox.askyesno', return_value=True):
+            app.delete_template(first)
+        self.assertFalse(templates(self.home))
+        self.assertFalse(app.template_choice.get())
+        self.assertFalse(app.edit_id)
+        self.assertEqual(app.body.get('1.0', 'end-1c'), '')
+        self.assertFalse(load_config(self.home).get('template_id'))
 
     def test_unknown_result_continues_without_confirmation(self):
         app = self.app()
@@ -232,7 +267,6 @@ class V2GuiTests(unittest.TestCase):
 
     def test_delete_template_preserves_other_templates_and_invalidates_preview(self):
         app = self.app()
-        from v2_model import templates
         item = dict(language='en', subject='Example', format='text', body='Hello', attachments=[])
         keep = save_template(dict(item, name='Keep'), self.home)
         remove = save_template(dict(item, name='Remove'), self.home)
